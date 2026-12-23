@@ -1,5 +1,7 @@
 name: build
 on: [push, pull_request]
+permissions:
+  contents: write
 jobs:
   macos:
     runs-on: macos-latest
@@ -12,3 +14,10 @@ jobs:
         with:
           name: Rebord
           path: dist/Rebord.zip
+      - name: Publier la version de test
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view essai >/dev/null 2>&1 || gh release create essai --prerelease --target "$GITHUB_SHA" --title "Rebord (version de test)" --notes "Télécharger Rebord.zip ci-dessous (Mac Apple Silicon, macOS 13 ou plus)."
+          gh release upload essai dist/Rebord.zip --clobber
