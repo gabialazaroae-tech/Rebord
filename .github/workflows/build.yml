@@ -1,0 +1,14 @@
+name: build
+on: [push, pull_request]
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+      - run: ./scripts/build-app.sh
+      - run: ditto -c -k --keepParent dist/Rebord.app dist/Rebord.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rebord
+          path: dist/Rebord.zip
