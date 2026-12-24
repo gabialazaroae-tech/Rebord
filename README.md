@@ -20,6 +20,11 @@ coin clique aussi à l'endroit du pointeur.
 
 > Version en cours de test.
 
+## Profils par application
+
+Dans le menu, « Dans <app> » permet de garder les réglages généraux, de donner à
+l'application au premier plan ses propres bords et coins, ou d'y désactiver Rebord.
+
 ## Construire
 
 Il faut macOS 13 ou plus et les outils Xcode (`xcode-select --install`).
@@ -38,7 +43,8 @@ retirer puis l'accorder de nouveau.
 - [x] Quatre bords réglables, indicateur à l'écran, retour haptique, rejet après frappe
 - [x] Actions dans les coins
 - [ ] Lancer un Raccourci, touches personnalisées
-- [ ] Profils par application, plafond de volume au casque, fenêtre de réglages
+- [x] Profils par application
+- [ ] Plafond de volume au casque, ouverture au démarrage, fenêtre de réglages
 
 ## Limites
 

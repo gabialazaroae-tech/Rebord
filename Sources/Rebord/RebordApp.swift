@@ -9,7 +9,9 @@ struct RebordApp: App {
     var body: some Scene {
         MenuBarExtra("Rebord", systemImage: "slider.vertical.3") {
             Toggle("Activé", isOn: $model.enabled)
+            appMenu
             Divider()
+            Text(model.editingTitle)
             picker("Bord droit", .right)
             picker("Bord gauche", .left)
             picker("Bord haut", .top)
@@ -28,12 +30,21 @@ struct RebordApp: App {
         }
     }
 
-    private func cornerPicker(_ title: String, _ corner: TrackpadCorner) -> some View {
-        Picker(title, selection: Binding(
-            get: { model.action(for: corner) },
-            set: { model.set($0, for: corner) }
-        )) {
-            ForEach(CornerAction.allCases) { Text($0.title).tag($0) }
+    @ViewBuilder private var appMenu: some View {
+        if let app = model.frontApp {
+            Picker("Dans \(app.name)", selection: Binding(
+                get: { model.mode(for: app.id) },
+                set: { model.set($0, for: app) }
+            )) {
+                ForEach(AppMode.allCases) { Text($0.title).tag($0) }
+            }
+        }
+        if !model.profiles.apps.isEmpty {
+            Menu("Applications personnalisées") {
+                ForEach(model.profiles.apps.sorted { $0.value.name < $1.value.name }, id: \.key) { entry in
+                    Button("Oublier \(entry.value.name)") { model.forget(entry.key) }
+                }
+            }
         }
     }
 
@@ -45,16 +56,47 @@ struct RebordApp: App {
             ForEach(EdgeAction.allCases) { Text($0.title).tag($0) }
         }
     }
+
+    private func cornerPicker(_ title: String, _ corner: TrackpadCorner) -> some View {
+        Picker(title, selection: Binding(
+            get: { model.action(for: corner) },
+            set: { model.set($0, for: corner) }
+        )) {
+            ForEach(CornerAction.allCases) { Text($0.title).tag($0) }
+        }
+    }
+}
+
+struct FrontApp: Equatable {
+    let id: String
+    let name: String
+}
+
+/// Comment Rebord se comporte dans une application donnée.
+enum AppMode: String, CaseIterable, Identifiable {
+    case general, custom, disabled
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "Réglages généraux"
+        case .custom: return "Réglages propres à cette app"
+        case .disabled: return "Désactivé"
+        }
+    }
 }
 
 final class AppModel: ObservableObject {
     @Published var enabled = true
-    @Published private var actions: [TrackpadEdge: EdgeAction] = [:]
     @Published var trackpadFound = false
-    @Published private var cornerActions: [TrackpadCorner: CornerAction] = [:]
-    private var corners = CornerTapDetector()
+    @Published private(set) var frontApp: FrontApp?
+    @Published private(set) var profiles = AppModel.loadProfiles() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(profiles), forKey: "profiles") }
+    }
 
     private var slider = EdgeSlider()
+    private var corners = CornerTapDetector()
     private let trackpads = Trackpads()
     private let freezer = CursorFreezer()
     private let indicator = Indicator()
@@ -64,39 +106,89 @@ final class AppModel: ObservableObject {
     private let increment: Float = 1.0 / 16
 
     init() {
-        for edge in TrackpadEdge.allCases {
-            let saved = UserDefaults.standard.string(forKey: "edge.\(edge.rawValue)")
-            actions[edge] = saved.flatMap(EdgeAction.init(rawValue:)) ?? .defaultAction(for: edge)
-        }
-        for corner in TrackpadCorner.allCases {
-            let saved = UserDefaults.standard.string(forKey: "corner.\(corner.rawValue)")
-            cornerActions[corner] = saved.flatMap(CornerAction.init(rawValue:))
-                ?? .defaultAction(for: corner)
-        }
         start()
         freezer.install()
-        NSWorkspace.shared.notificationCenter.addObserver(
+        note(NSWorkspace.shared.frontmostApplication)
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            self?.note(notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+        }
+        center.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.start() }
     }
 
-    func action(for edge: TrackpadEdge) -> EdgeAction {
-        actions[edge] ?? .none
+    // MARK: Réglages
+
+    var editingTitle: String {
+        if let app = frontApp, mode(for: app.id) == .custom { return "Réglages de \(app.name)" }
+        return "Réglages généraux"
     }
 
-    func set(_ action: EdgeAction, for edge: TrackpadEdge) {
-        actions[edge] = action
-        UserDefaults.standard.set(action.rawValue, forKey: "edge.\(edge.rawValue)")
+    func mode(for app: String) -> AppMode {
+        guard let profile = profiles.apps[app] else { return .general }
+        return profile.layout == nil ? .disabled : .custom
+    }
+
+    func set(_ mode: AppMode, for app: FrontApp) {
+        guard mode != self.mode(for: app.id) else { return }
+        switch mode {
+        case .general: forget(app.id)
+        case .custom: profiles.apps[app.id] = AppProfile(name: app.name, layout: profiles.general)
+        case .disabled: profiles.apps[app.id] = AppProfile(name: app.name, layout: nil)
+        }
+    }
+
+    func forget(_ app: String) {
+        profiles.apps[app] = nil
+    }
+
+    func action(for edge: TrackpadEdge) -> EdgeAction {
+        profiles.layout(for: frontApp?.id).edges[edge.rawValue]
+            .flatMap(EdgeAction.init(rawValue:)) ?? .defaultAction(for: edge)
     }
 
     func action(for corner: TrackpadCorner) -> CornerAction {
-        cornerActions[corner] ?? .none
+        profiles.layout(for: frontApp?.id).corners[corner.rawValue]
+            .flatMap(CornerAction.init(rawValue:)) ?? .defaultAction(for: corner)
+    }
+
+    func set(_ action: EdgeAction, for edge: TrackpadEdge) {
+        profiles.edit(for: frontApp?.id) { $0.edges[edge.rawValue] = action.rawValue }
     }
 
     func set(_ action: CornerAction, for corner: TrackpadCorner) {
-        cornerActions[corner] = action
-        UserDefaults.standard.set(action.rawValue, forKey: "corner.\(corner.rawValue)")
+        profiles.edit(for: frontApp?.id) { $0.corners[corner.rawValue] = action.rawValue }
     }
+
+    private static func loadProfiles() -> Profiles {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: "profiles"),
+           let saved = try? JSONDecoder().decode(Profiles.self, from: data) {
+            return saved
+        }
+        // Reprend les réglages des versions précédentes.
+        var general = Layout()
+        for edge in TrackpadEdge.allCases {
+            general.edges[edge.rawValue] = defaults.string(forKey: "edge.\(edge.rawValue)")
+        }
+        for corner in TrackpadCorner.allCases {
+            general.corners[corner.rawValue] = defaults.string(forKey: "corner.\(corner.rawValue)")
+        }
+        return Profiles(general: general)
+    }
+
+    private func note(_ application: NSRunningApplication?) {
+        // Rebord lui-même ne compte pas : le menu doit parler de l'app qu'on utilisait.
+        guard let application, application.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              let id = application.bundleIdentifier
+        else { return }
+        frontApp = FrontApp(id: id, name: application.localizedName ?? id)
+    }
+
+    // MARK: Gestes
 
     func requestAccessibility() {
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
@@ -114,12 +206,16 @@ final class AppModel: ObservableObject {
         // La dernière « frappe » vient de nous : elle ne doit pas bloquer le geste suivant.
         if sinceTyping >= Date().timeIntervalSince(Keys.lastPost) - 0.05 { sinceTyping = .infinity }
 
+        // Un geste commencé se termine même si l'application au premier plan change.
+        let active = enabled && (slider.isSliding || !profiles.isDisabled(in: frontApp?.id))
+        let frame = active ? touches : []
+
         let clicking = CGEventSource.buttonState(.combinedSessionState, button: .left)
             || CGEventSource.buttonState(.combinedSessionState, button: .right)
         let tapped = corners.process(
-            enabled ? touches : [], time: ProcessInfo.processInfo.systemUptime,
+            frame, time: ProcessInfo.processInfo.systemUptime,
             secondsSinceTyping: sinceTyping, clicking: clicking)
-        if enabled, let tapped, action(for: tapped) != .none {
+        if active, let tapped, action(for: tapped) != .none {
             if let symbol = action(for: tapped).perform() {
                 indicator.show(edge: .top, symbol: symbol, level: nil)
                 indicator.hide()
@@ -127,7 +223,7 @@ final class AppModel: ObservableObject {
             haptic()
         }
 
-        for event in slider.process(enabled ? touches : [], secondsSinceTyping: sinceTyping) {
+        for event in slider.process(frame, secondsSinceTyping: sinceTyping) {
             switch event {
             case let .began(edge):
                 current = action(for: edge)
