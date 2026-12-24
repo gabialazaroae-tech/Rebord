@@ -25,6 +25,18 @@ final class EdgeSliderTests: XCTestCase {
         XCTAssertEqual(touch(0.02, 0.69), [.step(.left, -1)])
     }
 
+    func testSlideRightOnTopEdge() {
+        _ = touch(0.40, 0.97)
+        XCTAssertEqual(touch(0.45, 0.97), [.began(.top)])
+        XCTAssertEqual(touch(0.56, 0.97), [.step(.top, 2)])
+    }
+
+    func testSlideLeftOnBottomEdge() {
+        _ = touch(0.60, 0.03)
+        XCTAssertEqual(touch(0.55, 0.03), [.began(.bottom)])
+        XCTAssertEqual(touch(0.49, 0.03), [.step(.bottom, -1)])
+    }
+
     func testFingerComingFromCentreIsIgnored() {
         _ = touch(0.50, 0.30)
         XCTAssertEqual(touch(0.99, 0.50), [])

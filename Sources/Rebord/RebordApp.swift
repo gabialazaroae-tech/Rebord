@@ -9,38 +9,63 @@ struct RebordApp: App {
     var body: some Scene {
         MenuBarExtra("Rebord", systemImage: "slider.vertical.3") {
             Toggle("Activé", isOn: $model.enabled)
-            Toggle("Inverser les bords", isOn: $model.swapped)
-            Text(model.swapped ? "Gauche : volume · Droite : luminosité"
-                               : "Gauche : luminosité · Droite : volume")
+            Divider()
+            picker("Bord droit", .right)
+            picker("Bord gauche", .left)
+            picker("Bord haut", .top)
+            picker("Bord bas", .bottom)
             if !model.trackpadFound {
                 Text("Aucun trackpad détecté")
             }
             Divider()
-            Button("Autoriser le blocage du pointeur…") { model.requestAccessibility() }
+            Button("Autoriser l'Accessibilité…") { model.requestAccessibility() }
             Button("Quitter") { NSApp.terminate(nil) }
+        }
+    }
+
+    private func picker(_ title: String, _ edge: Edge) -> some View {
+        Picker(title, selection: Binding(
+            get: { model.action(for: edge) },
+            set: { model.set($0, for: edge) }
+        )) {
+            ForEach(EdgeAction.allCases) { Text($0.title).tag($0) }
         }
     }
 }
 
 final class AppModel: ObservableObject {
     @Published var enabled = true
-    @Published var swapped = UserDefaults.standard.bool(forKey: "swapped") {
-        didSet { UserDefaults.standard.set(swapped, forKey: "swapped") }
-    }
+    @Published private var actions: [Edge: EdgeAction] = [:]
     @Published var trackpadFound = false
 
     private var slider = EdgeSlider()
     private let trackpads = Trackpads()
     private let freezer = CursorFreezer()
+    private let indicator = Indicator()
+    /// Action du geste en cours, figée au début du geste.
+    private var current = EdgeAction.none
     /// Un cran = 1/16, comme les touches du clavier.
     private let increment: Float = 1.0 / 16
 
     init() {
+        for edge in Edge.allCases {
+            let saved = UserDefaults.standard.string(forKey: "edge.\(edge.rawValue)")
+            actions[edge] = saved.flatMap(EdgeAction.init(rawValue:)) ?? .defaultAction(for: edge)
+        }
         start()
         freezer.install()
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.start() }
+    }
+
+    func action(for edge: Edge) -> EdgeAction {
+        actions[edge] ?? .none
+    }
+
+    func set(_ action: EdgeAction, for edge: Edge) {
+        actions[edge] = action
+        UserDefaults.standard.set(action.rawValue, forKey: "edge.\(edge.rawValue)")
     }
 
     func requestAccessibility() {
@@ -54,27 +79,53 @@ final class AppModel: ObservableObject {
     }
 
     private func handle(_ touches: [Touch]) {
-        let sinceTyping = CGEventSource.secondsSinceLastEventType(
+        var sinceTyping = CGEventSource.secondsSinceLastEventType(
             .combinedSessionState, eventType: .keyDown)
-        let events = slider.process(enabled ? touches : [], secondsSinceTyping: sinceTyping)
-        for event in events {
+        // La dernière « frappe » vient de nous : elle ne doit pas bloquer le geste suivant.
+        if sinceTyping >= Date().timeIntervalSince(Keys.lastPost) - 0.05 { sinceTyping = .infinity }
+
+        for event in slider.process(enabled ? touches : [], secondsSinceTyping: sinceTyping) {
             switch event {
-            case .began:
+            case let .began(edge):
+                current = action(for: edge)
+                if current == .none { break }
                 freezer.install()
                 freezer.frozen = true
+                if current == .switchApp { Keys.post(Keys.command, down: true, flags: .maskCommand) }
+                indicator.show(edge: edge, symbol: current.symbol, level: apply(0))
                 haptic()
             case let .step(edge, steps):
-                let delta = Float(steps) * increment
-                if (edge == .right) != swapped {
-                    Volume.change(by: delta)
-                } else {
-                    Brightness.change(by: delta)
-                }
+                if current == .none { break }
+                let level = apply(steps)
+                var symbol = current.symbol
+                if current == .seek && steps < 0 { symbol = "backward.fill" }
+                indicator.show(edge: edge, symbol: symbol, level: level)
                 haptic()
             case .ended:
+                if current == .switchApp { Keys.post(Keys.command, down: false) }
+                current = .none
                 freezer.frozen = false
+                indicator.hide()
             }
         }
+    }
+
+    /// Applique `steps` crans à l'action en cours (0 = lire le niveau actuel).
+    private func apply(_ steps: Int) -> Float? {
+        let delta = Float(steps) * increment
+        switch current {
+        case .volume: return Volume.change(by: delta)
+        case .brightness: return Brightness.change(by: delta)
+        case .keyboardLight: return KeyboardLight.change(by: delta)
+        case .microphone: return Volume.changeMicrophone(by: delta)
+        case .seek:
+            for _ in 0..<abs(steps) { Keys.tap(steps > 0 ? Keys.rightArrow : Keys.leftArrow) }
+        case .switchApp:
+            let flags: CGEventFlags = steps > 0 ? .maskCommand : [.maskCommand, .maskShift]
+            for _ in 0..<abs(steps) { Keys.tap(Keys.tab, flags: flags) }
+        case .none: break
+        }
+        return nil
     }
 
     private func haptic() {

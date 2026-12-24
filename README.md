@@ -1,9 +1,18 @@
 # Rebord
 
-Les bords du trackpad transformés en curseurs : glissez un doigt le long du bord
-droit pour le volume, le long du bord gauche pour la luminosité. Open source (MIT).
+Les bords du trackpad transformés en curseurs, avec un indicateur à l'écran.
+Open source (MIT).
 
-> Version 0.1, pas encore essayée sur un vrai Mac.
+| Bord | Par défaut |
+| --- | --- |
+| Droit | Volume |
+| Gauche | Luminosité |
+| Haut | Avance / retour vidéo (flèches, Accessibilité requise) |
+| Bas | Éclairage du clavier |
+
+Chaque bord est réglable dans le menu (micro, changement d'app, rien).
+
+> Version en cours de test.
 
 ## Construire
 
@@ -20,8 +29,7 @@ retirer puis l'accorder de nouveau.
 
 ## Feuille de route
 
-- [x] Volume et luminosité sur les bords, retour haptique, rejet après frappe
-- [ ] Rétroéclairage du clavier, niveau du micro, avance dans les médias, changement d'app
+- [x] Quatre bords réglables, indicateur à l'écran, retour haptique, rejet après frappe
 - [ ] Actions dans les coins (muet, Mission Control, capture, verrouillage, veille, raccourcis)
 - [ ] Profils par application, plafond de volume au casque, fenêtre de réglages
 
