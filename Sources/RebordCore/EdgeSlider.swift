@@ -11,7 +11,7 @@ public struct Touch: Equatable {
     }
 }
 
-public enum Edge: String, CaseIterable {
+public enum TrackpadEdge: String, CaseIterable {
     case left, right, top, bottom
 
     /// Les bords gauche et droit se parcourent verticalement.
@@ -36,18 +36,18 @@ public struct SliderConfig: Equatable {
 }
 
 public enum SliderEvent: Equatable {
-    case began(Edge)
+    case began(TrackpadEdge)
     /// Nombre de crans : positif vers le haut ou la droite.
-    case step(Edge, Int)
-    case ended(Edge)
+    case step(TrackpadEdge, Int)
+    case ended(TrackpadEdge)
 }
 
 /// Transforme les images successives du trackpad en événements de curseur.
 public struct EdgeSlider {
     private enum State {
         case idle
-        case candidate(id: Int32, edge: Edge, startX: Double, startY: Double)
-        case sliding(id: Int32, edge: Edge, anchor: Double)
+        case candidate(id: Int32, edge: TrackpadEdge, startX: Double, startY: Double)
+        case sliding(id: Int32, edge: TrackpadEdge, anchor: Double)
         /// Geste refusé : on attend que tous les doigts soient levés.
         case rejected
     }
@@ -111,15 +111,15 @@ public struct EdgeSlider {
     }
 
     /// Dans un coin, les bords gauche et droit sont prioritaires.
-    private func edge(at touch: Touch) -> Edge? {
-        Edge.allCases.first { distance(of: touch, from: $0) <= width(of: $0) }
+    private func edge(at touch: Touch) -> TrackpadEdge? {
+        TrackpadEdge.allCases.first { distance(of: touch, from: $0) <= width(of: $0) }
     }
 
-    private func width(of edge: Edge) -> Double {
+    private func width(of edge: TrackpadEdge) -> Double {
         edge.isVertical ? config.edgeWidth : config.edgeHeight
     }
 
-    private func distance(of touch: Touch, from edge: Edge) -> Double {
+    private func distance(of touch: Touch, from edge: TrackpadEdge) -> Double {
         switch edge {
         case .left: return touch.x
         case .right: return 1 - touch.x
@@ -128,7 +128,7 @@ public struct EdgeSlider {
         }
     }
 
-    private func position(of touch: Touch, along edge: Edge) -> Double {
+    private func position(of touch: Touch, along edge: TrackpadEdge) -> Double {
         edge.isVertical ? touch.y : touch.x
     }
 }

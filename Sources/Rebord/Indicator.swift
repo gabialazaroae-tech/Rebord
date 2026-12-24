@@ -8,7 +8,7 @@ final class Indicator {
     private var panel: NSPanel?
     private var pendingHide: DispatchWorkItem?
 
-    func show(edge: Edge, symbol: String, level: Float?) {
+    func show(edge: TrackpadEdge, symbol: String, level: Float?) {
         pendingHide?.cancel()
         let panel = self.panel ?? makePanel()
         self.panel = panel
@@ -41,7 +41,7 @@ final class Indicator {
         return panel
     }
 
-    private func frame(for edge: Edge, size: NSSize) -> NSRect {
+    private func frame(for edge: TrackpadEdge, size: NSSize) -> NSRect {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         let area = screen?.visibleFrame ?? .zero

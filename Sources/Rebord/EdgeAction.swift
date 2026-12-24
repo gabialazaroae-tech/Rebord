@@ -30,7 +30,7 @@ enum EdgeAction: String, CaseIterable, Identifiable {
         }
     }
 
-    static func defaultAction(for edge: Edge) -> EdgeAction {
+    static func defaultAction(for edge: TrackpadEdge) -> EdgeAction {
         switch edge {
         case .right: return .volume
         case .left: return .brightness

@@ -23,7 +23,7 @@ struct RebordApp: App {
         }
     }
 
-    private func picker(_ title: String, _ edge: Edge) -> some View {
+    private func picker(_ title: String, _ edge: TrackpadEdge) -> some View {
         Picker(title, selection: Binding(
             get: { model.action(for: edge) },
             set: { model.set($0, for: edge) }
@@ -35,7 +35,7 @@ struct RebordApp: App {
 
 final class AppModel: ObservableObject {
     @Published var enabled = true
-    @Published private var actions: [Edge: EdgeAction] = [:]
+    @Published private var actions: [TrackpadEdge: EdgeAction] = [:]
     @Published var trackpadFound = false
 
     private var slider = EdgeSlider()
@@ -48,7 +48,7 @@ final class AppModel: ObservableObject {
     private let increment: Float = 1.0 / 16
 
     init() {
-        for edge in Edge.allCases {
+        for edge in TrackpadEdge.allCases {
             let saved = UserDefaults.standard.string(forKey: "edge.\(edge.rawValue)")
             actions[edge] = saved.flatMap(EdgeAction.init(rawValue:)) ?? .defaultAction(for: edge)
         }
@@ -59,11 +59,11 @@ final class AppModel: ObservableObject {
         ) { [weak self] _ in self?.start() }
     }
 
-    func action(for edge: Edge) -> EdgeAction {
+    func action(for edge: TrackpadEdge) -> EdgeAction {
         actions[edge] ?? .none
     }
 
-    func set(_ action: EdgeAction, for edge: Edge) {
+    func set(_ action: EdgeAction, for edge: TrackpadEdge) {
         actions[edge] = action
         UserDefaults.standard.set(action.rawValue, forKey: "edge.\(edge.rawValue)")
     }
