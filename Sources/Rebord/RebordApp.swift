@@ -1,5 +1,6 @@
 import AppKit
 import RebordCore
+import ServiceManagement
 import SwiftUI
 
 @main
@@ -25,6 +26,15 @@ struct RebordApp: App {
                 Text("Aucun trackpad détecté")
             }
             Divider()
+            Picker("Plafond de volume au casque", selection: $model.headphoneCeiling) {
+                Text("Aucun").tag(0)
+                ForEach([50, 70, 85], id: \.self) { Text("\($0) %").tag($0) }
+            }
+            Toggle("Ouvrir au démarrage", isOn: Binding(
+                get: { model.launchAtLogin },
+                set: { model.setLaunchAtLogin($0) }
+            ))
+            Button("Actualiser les raccourcis") { model.reloadShortcuts() }
             Button("Autoriser l'Accessibilité…") { model.requestAccessibility() }
             Button("Quitter") { NSApp.terminate(nil) }
         }
@@ -62,7 +72,10 @@ struct RebordApp: App {
             get: { model.action(for: corner) },
             set: { model.set($0, for: corner) }
         )) {
-            ForEach(CornerAction.allCases) { Text($0.title).tag($0) }
+            ForEach(CornerAction.builtIn, id: \.self) { Text($0.title).tag($0) }
+            ForEach(model.shortcutChoices(including: model.action(for: corner)), id: \.self) {
+                Text(CornerAction.shortcut($0).title).tag(CornerAction.shortcut($0))
+            }
         }
     }
 }
@@ -95,6 +108,13 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(profiles), forKey: "profiles") }
     }
 
+    /// Plafond en pourcentage ; 0 = aucun.
+    @Published var headphoneCeiling = UserDefaults.standard.integer(forKey: "headphoneCeiling") {
+        didSet { UserDefaults.standard.set(headphoneCeiling, forKey: "headphoneCeiling") }
+    }
+    @Published private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @Published private var shortcuts: [String] = []
+
     private var slider = EdgeSlider()
     private var corners = CornerTapDetector()
     private let trackpads = Trackpads()
@@ -108,6 +128,7 @@ final class AppModel: ObservableObject {
     init() {
         start()
         freezer.install()
+        reloadShortcuts()
         note(NSWorkspace.shared.frontmostApplication)
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(
@@ -188,6 +209,33 @@ final class AppModel: ObservableObject {
         frontApp = FrontApp(id: id, name: application.localizedName ?? id)
     }
 
+    func setLaunchAtLogin(_ wanted: Bool) {
+        do {
+            if wanted {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            NSLog("Rebord : ouverture au démarrage impossible : \(error)")
+        }
+        // macOS peut demander une validation dans les Réglages.
+        if SMAppService.mainApp.status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        }
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    func reloadShortcuts() {
+        Shortcuts.list { [weak self] in self?.shortcuts = $0 }
+    }
+
+    /// La liste des raccourcis, plus celui déjà choisi même s'il n'a pas encore été relu.
+    func shortcutChoices(including action: CornerAction) -> [String] {
+        if case let .shortcut(name) = action, !shortcuts.contains(name) { return shortcuts + [name] }
+        return shortcuts
+    }
+
     // MARK: Gestes
 
     func requestAccessibility() {
@@ -253,7 +301,9 @@ final class AppModel: ObservableObject {
     private func apply(_ steps: Int) -> Float? {
         let delta = Float(steps) * increment
         switch current {
-        case .volume: return Volume.change(by: delta)
+        case .volume:
+            let ceiling = headphoneCeiling > 0 ? Float(headphoneCeiling) / 100 : nil
+            return Volume.change(by: delta, headphoneCeiling: ceiling)
         case .brightness: return Brightness.change(by: delta)
         case .keyboardLight: return KeyboardLight.change(by: delta)
         case .microphone: return Volume.changeMicrophone(by: delta)

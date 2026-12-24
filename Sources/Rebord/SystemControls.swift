@@ -3,13 +3,47 @@ import AudioToolbox
 import CoreAudio
 import CoreGraphics
 import Foundation
+import RebordCore
 
 /// Volume de la sortie et niveau du micro (API publique CoreAudio).
 /// Les fonctions renvoient le nouveau niveau, ou `nil` si le réglage est impossible.
 enum Volume {
-    static func change(by delta: Float) -> Float? {
+    /// `headphoneCeiling` ne s'applique que si un casque est branché.
+    static func change(by delta: Float, headphoneCeiling: Float? = nil) -> Float? {
         adjust(delta, scope: kAudioDevicePropertyScopeOutput,
-               device: kAudioHardwarePropertyDefaultOutputDevice)
+               device: kAudioHardwarePropertyDefaultOutputDevice,
+               ceiling: headphonesConnected() ? headphoneCeiling : nil)
+    }
+
+    /// Casque sur la prise jack, ou sortie Bluetooth (une enceinte Bluetooth compte aussi).
+    /// Les casques USB ne sont pas reconnus.
+    private static func headphonesConnected() -> Bool {
+        guard let device = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice) else { return false }
+        let scope = kAudioDevicePropertyScopeOutput
+        let transport = number(kAudioDevicePropertyTransportType, scope, of: device)
+        if transport == kAudioDeviceTransportTypeBluetooth
+            || transport == kAudioDeviceTransportTypeBluetoothLE { return true }
+        guard transport == kAudioDeviceTransportTypeBuiltIn else { return false }
+        // 'hdpn' sur les anciens Mac ; les récents exposent un périphérique séparé.
+        if number(kAudioDevicePropertyDataSource, scope, of: device) == 0x6864_706E { return true }
+        return text(kAudioDevicePropertyDeviceUID, of: device)?.contains("Headphone") ?? false
+    }
+
+    private static func number(
+        _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope, of device: AudioDeviceID
+    ) -> UInt32? {
+        var address = property(selector, scope)
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr ? value : nil
+    }
+
+    private static func text(_ selector: AudioObjectPropertySelector, of device: AudioDeviceID) -> String? {
+        var address = property(selector, kAudioObjectPropertyScopeGlobal)
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value?.takeRetainedValue() as String?
     }
 
     static func changeMicrophone(by delta: Float) -> Float? {
@@ -42,7 +76,8 @@ enum Volume {
     }
 
     private static func adjust(
-        _ delta: Float, scope: AudioObjectPropertyScope, device selector: AudioObjectPropertySelector
+        _ delta: Float, scope: AudioObjectPropertyScope, device selector: AudioObjectPropertySelector,
+        ceiling: Float? = nil
     ) -> Float? {
         guard let device = defaultDevice(selector) else { return nil }
         var address = property(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, scope)
@@ -50,7 +85,7 @@ enum Volume {
         var size = UInt32(MemoryLayout<Float32>.size)
         guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
         if delta == 0 { return value }
-        value = min(max(value + delta, 0), 1)
+        value = limitedVolume(current: value, delta: delta, ceiling: ceiling)
         guard AudioObjectSetPropertyData(device, &address, 0, nil, size, &value) == noErr else { return nil }
 
         // Monter le niveau enlève le mode muet, comme les touches du clavier.

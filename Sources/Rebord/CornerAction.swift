@@ -13,11 +13,68 @@ enum ScreenLock {
     }
 }
 
-/// Ce que déclenche un tap dans un coin du trackpad.
-enum CornerAction: String, CaseIterable, Identifiable {
-    case mute, muteMicrophone, playPause, missionControl, screenshot, lock, displaySleep, none
+/// L'app Raccourcis, pilotée par son outil en ligne de commande.
+enum Shortcuts {
+    private static let tool = URL(fileURLWithPath: "/usr/bin/shortcuts")
 
-    var id: String { rawValue }
+    static func run(_ name: String) {
+        _ = try? Process.run(tool, arguments: ["run", name])
+    }
+
+    /// Lit la liste en arrière-plan et la remet sur le fil principal.
+    static func list(_ completion: @escaping ([String]) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = tool
+            process.arguments = ["list"]
+            process.standardOutput = output
+            guard (try? process.run()) != nil else { return }
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let names = String(decoding: data, as: UTF8.self)
+                .split(separator: "\n").map(String.init).sorted()
+            DispatchQueue.main.async { completion(names) }
+        }
+    }
+}
+
+/// Ce que déclenche un tap dans un coin du trackpad.
+enum CornerAction: Hashable, RawRepresentable {
+    case mute, muteMicrophone, playPause, missionControl, screenshot, lock, displaySleep, none
+    /// Un raccourci de l'app Raccourcis, désigné par son nom.
+    case shortcut(String)
+
+    /// Les actions intégrées (sans les raccourcis de l'utilisateur).
+    static let builtIn: [CornerAction] = [
+        .mute, .muteMicrophone, .playPause, .missionControl, .screenshot, .lock, .displaySleep, .none,
+    ]
+
+    private static let shortcutPrefix = "shortcut:"
+
+    init?(rawValue: String) {
+        if rawValue.hasPrefix(Self.shortcutPrefix) {
+            self = .shortcut(String(rawValue.dropFirst(Self.shortcutPrefix.count)))
+        } else if let action = Self.builtIn.first(where: { $0.rawValue == rawValue }) {
+            self = action
+        } else {
+            return nil
+        }
+    }
+
+    var rawValue: String {
+        switch self {
+        case .mute: return "mute"
+        case .muteMicrophone: return "muteMicrophone"
+        case .playPause: return "playPause"
+        case .missionControl: return "missionControl"
+        case .screenshot: return "screenshot"
+        case .lock: return "lock"
+        case .displaySleep: return "displaySleep"
+        case .none: return "none"
+        case let .shortcut(name): return Self.shortcutPrefix + name
+        }
+    }
 
     var title: String {
         switch self {
@@ -29,6 +86,7 @@ enum CornerAction: String, CaseIterable, Identifiable {
         case .lock: return "Verrouiller"
         case .displaySleep: return "Éteindre l'écran"
         case .none: return "Rien"
+        case let .shortcut(name): return "Raccourci : \(name)"
         }
     }
 
@@ -61,6 +119,8 @@ enum CornerAction: String, CaseIterable, Identifiable {
             _ = try? Process.run(URL(fileURLWithPath: "/usr/bin/pmset"), arguments: ["displaysleepnow"])
         case .none:
             break
+        case let .shortcut(name):
+            Shortcuts.run(name)
         }
         return nil
     }

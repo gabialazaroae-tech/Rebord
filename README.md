@@ -25,6 +25,13 @@ coin clique aussi à l'endroit du pointeur.
 Dans le menu, « Dans <app> » permet de garder les réglages généraux, de donner à
 l'application au premier plan ses propres bords et coins, ou d'y désactiver Rebord.
 
+## Autres réglages
+
+- **Ouvrir au démarrage** : placez d'abord `Rebord.app` dans le dossier Applications.
+- **Plafond de volume au casque** : limite les gestes de Rebord (pas les touches du
+  clavier) sur la prise jack ou en Bluetooth. Les casques USB ne sont pas reconnus.
+- **Raccourcis** : un coin peut lancer un raccourci de l'app Raccourcis.
+
 ## Construire
 
 Il faut macOS 13 ou plus et les outils Xcode (`xcode-select --install`).
@@ -42,9 +49,11 @@ retirer puis l'accorder de nouveau.
 
 - [x] Quatre bords réglables, indicateur à l'écran, retour haptique, rejet après frappe
 - [x] Actions dans les coins
-- [ ] Lancer un Raccourci, touches personnalisées
+- [x] Lancer un Raccourci
+- [ ] Touches personnalisées
 - [x] Profils par application
-- [ ] Plafond de volume au casque, ouverture au démarrage, fenêtre de réglages
+- [x] Plafond de volume au casque, ouverture au démarrage
+- [ ] Fenêtre de réglages
 
 ## Limites
 
