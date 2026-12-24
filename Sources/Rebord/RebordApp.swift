@@ -14,12 +14,26 @@ struct RebordApp: App {
             picker("Bord gauche", .left)
             picker("Bord haut", .top)
             picker("Bord bas", .bottom)
+            Divider()
+            cornerPicker("Coin haut gauche", .topLeft)
+            cornerPicker("Coin haut droit", .topRight)
+            cornerPicker("Coin bas gauche", .bottomLeft)
+            cornerPicker("Coin bas droit", .bottomRight)
             if !model.trackpadFound {
                 Text("Aucun trackpad détecté")
             }
             Divider()
             Button("Autoriser l'Accessibilité…") { model.requestAccessibility() }
             Button("Quitter") { NSApp.terminate(nil) }
+        }
+    }
+
+    private func cornerPicker(_ title: String, _ corner: TrackpadCorner) -> some View {
+        Picker(title, selection: Binding(
+            get: { model.action(for: corner) },
+            set: { model.set($0, for: corner) }
+        )) {
+            ForEach(CornerAction.allCases) { Text($0.title).tag($0) }
         }
     }
 
@@ -37,6 +51,8 @@ final class AppModel: ObservableObject {
     @Published var enabled = true
     @Published private var actions: [TrackpadEdge: EdgeAction] = [:]
     @Published var trackpadFound = false
+    @Published private var cornerActions: [TrackpadCorner: CornerAction] = [:]
+    private var corners = CornerTapDetector()
 
     private var slider = EdgeSlider()
     private let trackpads = Trackpads()
@@ -51,6 +67,11 @@ final class AppModel: ObservableObject {
         for edge in TrackpadEdge.allCases {
             let saved = UserDefaults.standard.string(forKey: "edge.\(edge.rawValue)")
             actions[edge] = saved.flatMap(EdgeAction.init(rawValue:)) ?? .defaultAction(for: edge)
+        }
+        for corner in TrackpadCorner.allCases {
+            let saved = UserDefaults.standard.string(forKey: "corner.\(corner.rawValue)")
+            cornerActions[corner] = saved.flatMap(CornerAction.init(rawValue:))
+                ?? .defaultAction(for: corner)
         }
         start()
         freezer.install()
@@ -68,6 +89,15 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(action.rawValue, forKey: "edge.\(edge.rawValue)")
     }
 
+    func action(for corner: TrackpadCorner) -> CornerAction {
+        cornerActions[corner] ?? .none
+    }
+
+    func set(_ action: CornerAction, for corner: TrackpadCorner) {
+        cornerActions[corner] = action
+        UserDefaults.standard.set(action.rawValue, forKey: "corner.\(corner.rawValue)")
+    }
+
     func requestAccessibility() {
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
@@ -83,6 +113,19 @@ final class AppModel: ObservableObject {
             .combinedSessionState, eventType: .keyDown)
         // La dernière « frappe » vient de nous : elle ne doit pas bloquer le geste suivant.
         if sinceTyping >= Date().timeIntervalSince(Keys.lastPost) - 0.05 { sinceTyping = .infinity }
+
+        let clicking = CGEventSource.buttonState(.combinedSessionState, button: .left)
+            || CGEventSource.buttonState(.combinedSessionState, button: .right)
+        let tapped = corners.process(
+            enabled ? touches : [], time: ProcessInfo.processInfo.systemUptime,
+            secondsSinceTyping: sinceTyping, clicking: clicking)
+        if enabled, let tapped, action(for: tapped) != .none {
+            if let symbol = action(for: tapped).perform() {
+                indicator.show(edge: .top, symbol: symbol, level: nil)
+                indicator.hide()
+            }
+            haptic()
+        }
 
         for event in slider.process(enabled ? touches : [], secondsSinceTyping: sinceTyping) {
             switch event {

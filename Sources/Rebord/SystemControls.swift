@@ -1,3 +1,4 @@
+import AppKit
 import AudioToolbox
 import CoreAudio
 import CoreGraphics
@@ -14,6 +15,30 @@ enum Volume {
     static func changeMicrophone(by delta: Float) -> Float? {
         adjust(delta, scope: kAudioDevicePropertyScopeInput,
                device: kAudioHardwarePropertyDefaultInputDevice)
+    }
+
+    /// Bascule le mode muet. Renvoie `true` si le son est maintenant coupé.
+    static func toggleMute() -> Bool? {
+        toggle(scope: kAudioDevicePropertyScopeOutput,
+               device: kAudioHardwarePropertyDefaultOutputDevice)
+    }
+
+    static func toggleMicrophoneMute() -> Bool? {
+        toggle(scope: kAudioDevicePropertyScopeInput,
+               device: kAudioHardwarePropertyDefaultInputDevice)
+    }
+
+    private static func toggle(
+        scope: AudioObjectPropertyScope, device selector: AudioObjectPropertySelector
+    ) -> Bool? {
+        guard let device = defaultDevice(selector) else { return nil }
+        var mute = property(kAudioDevicePropertyMute, scope)
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(device, &mute, 0, nil, &size, &value) == noErr else { return nil }
+        value = value == 0 ? 1 : 0
+        guard AudioObjectSetPropertyData(device, &mute, 0, nil, size, &value) == noErr else { return nil }
+        return value == 1
     }
 
     private static func adjust(
@@ -134,6 +159,19 @@ enum Keys {
         event?.flags = flags
         event?.post(tap: .cghidEventTap)
         lastPost = Date()
+    }
+
+    /// Touche multimédia « lecture / pause » du clavier.
+    static func playPause() {
+        let playKey = 16  // NX_KEYTYPE_PLAY
+        for state in [0x0A, 0x0B] {  // enfoncée, relâchée
+            let event = NSEvent.otherEvent(
+                with: .systemDefined, location: .zero,
+                modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state << 8)),
+                timestamp: 0, windowNumber: 0, context: nil, subtype: 8,
+                data1: (playKey << 16) | (state << 8), data2: -1)
+            event?.cgEvent?.post(tap: .cghidEventTap)
+        }
     }
 
     static func tap(_ key: CGKeyCode, flags: CGEventFlags = []) {

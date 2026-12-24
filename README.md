@@ -12,6 +12,12 @@ Open source (MIT).
 
 Chaque bord est réglable dans le menu (micro, changement d'app, rien).
 
+Un tap bref dans un coin déclenche une action, réglable elle aussi :
+Mission Control (haut gauche), couper le son (haut droit), verrouiller (bas gauche),
+capture d'écran (bas droit). Autres choix : micro,
+lecture / pause, éteindre l'écran. Avec « toucher pour cliquer », un tap dans un
+coin clique aussi à l'endroit du pointeur.
+
 > Version en cours de test.
 
 ## Construire
@@ -30,7 +36,8 @@ retirer puis l'accorder de nouveau.
 ## Feuille de route
 
 - [x] Quatre bords réglables, indicateur à l'écran, retour haptique, rejet après frappe
-- [ ] Actions dans les coins (muet, Mission Control, capture, verrouillage, veille, raccourcis)
+- [x] Actions dans les coins
+- [ ] Lancer un Raccourci, touches personnalisées
 - [ ] Profils par application, plafond de volume au casque, fenêtre de réglages
 
 ## Limites
